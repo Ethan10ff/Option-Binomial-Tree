@@ -18,7 +18,7 @@
     label { font-size: .85rem; font-weight: 600; }
     input, select, button { font: inherit; }
     input, select { display: block; width: 100%; margin-top: 4px; padding: 7px; border: 1px solid #a9bac7; border-radius: 6px; }
-    .buttons { display: flex; gap: 8px; margin: 16px 0; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
     button { cursor: pointer; border: 1px solid #12606b; border-radius: 6px; padding: 8px; background: #12606b; color: white; }
     button[type="button"] { background: white; color: #12606b; }
     .result { background: #e7f3f3; padding: 12px; border-radius: 8px; }
@@ -37,19 +37,20 @@
   <main>
     <section>
       <h2>定價參數</h2>
-      <form id="parameters">
+      <form id="parameters" autocomplete="off">
         <div class="fields">
-          <label>股價<input id="spot" type="number" step="any" value="70" required></label>
-          <label>執行價<input id="strike" type="number" step="any" value="80" required></label>
-          <label>到期年數<input id="years" type="number" step="any" value="1" required></label>
-          <label>無風險利率（%）<input id="rate" type="number" step="any" value="2" required></label>
-          <label>波動率（%）<input id="vol" type="number" step="any" value="20" required></label>
-          <label>每年計算期數<input id="frequency" type="number" min="1" step="1" value="5" required></label>
-          <label>權利類型<select id="option"><option value="C">買權</option><option value="P" selected>賣權</option></select></label>
-          <label>履約方式<select id="exercise"><option value="E">歐式</option><option value="A" selected>美式</option></select></label>
+          <label>股價<input id="spot" type="number" step="any" required></label>
+          <label>執行價<input id="strike" type="number" step="any" required></label>
+          <label>到期年數<input id="years" type="number" step="any" required></label>
+          <label>無風險利率（%）<input id="rate" type="number" step="any" required></label>
+          <label>波動率（%）<input id="vol" type="number" step="any" required></label>
+          <label>每年計算期數<input id="frequency" type="number" min="1" step="1" required></label>
+          <label>權利類型<select id="option" required><option value="" selected disabled>請選擇</option><option value="C">買權</option><option value="P">賣權</option></select></label>
+          <label>履約方式<select id="exercise" required><option value="" selected disabled>請選擇</option><option value="E">歐式</option><option value="A">美式</option></select></label>
         </div>
         <div class="buttons">
           <button type="button" id="clear">清除樹</button>
+          <button type="button" id="clearParameters">清除所有參數</button>
           <button type="submit">計算選擇權</button>
         </div>
       </form>
@@ -109,6 +110,14 @@
       element("stockTree").replaceChildren();
       element("optionTree").replaceChildren();
       message.textContent = "已清除兩棵樹。";
+    }
+
+    function clearParameters() {
+      form.reset();
+      ClearTree();
+      element("price").value = "—";
+      message.textContent = "已清除所有參數及計算結果。";
+      element("spot").focus();
     }
 
     function CRRTree() {
@@ -174,11 +183,11 @@
     }
 
     element("clear").addEventListener("click", ClearTree);
+    element("clearParameters").addEventListener("click", clearParameters);
     form.addEventListener("submit", event => {
       event.preventDefault();
       CRRTree();
     });
-    CRRTree();
   </script>
 </body>
 </html>
