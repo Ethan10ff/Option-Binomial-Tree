@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CRR 二元樹選擇權定價｜61簡</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px system-ui, sans-serif; color: #14283b; background: #f0f4f7; }
+    header { background: #102a43; color: white; padding: 20px max(16px, calc((100% - 1120px) / 2)); }
+    header div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    h1 { margin: 0; font-size: clamp(1.2rem, 4vw, 1.8rem); }
+    header strong { border: 1px solid #829bad; border-radius: 24px; padding: 5px 14px; white-space: nowrap; }
+    main { max-width: 1152px; margin: auto; padding: 16px; display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
+    section { background: white; border: 1px solid #d9e3ea; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+    h2 { font-size: 1rem; margin: 0 0 12px; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label { font-size: .85rem; font-weight: 600; }
+    input, select, button { font: inherit; }
+    input, select { display: block; width: 100%; margin-top: 4px; padding: 7px; border: 1px solid #a9bac7; border-radius: 6px; }
+    .buttons { display: flex; gap: 8px; margin: 16px 0; }
+    button { cursor: pointer; border: 1px solid #12606b; border-radius: 6px; padding: 8px; background: #12606b; color: white; }
+    button[type="button"] { background: white; color: #12606b; }
+    .result { background: #e7f3f3; padding: 12px; border-radius: 8px; }
+    output { display: block; font-weight: 750; font-size: 1.5rem; }
+    .tree { overflow: auto; max-height: 48vh; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+    th, td { border: 1px solid #dce5eb; padding: 7px 10px; text-align: right; white-space: nowrap; }
+    th { background: #eaf0f5; }
+    td:empty { background: #f6f8fa; }
+    #status { font-size: .85rem; margin-bottom: 0; }
+    @media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <header><div><h1>CRR 二元樹選擇權定價</h1><strong>61簡</strong></div></header>
+  <main>
+    <section>
+      <h2>定價參數</h2>
+      <form id="parameters">
+        <div class="fields">
+          <label>股價<input id="spot" type="number" step="any" value="70" required></label>
+          <label>執行價<input id="strike" type="number" step="any" value="80" required></label>
+          <label>到期年數<input id="years" type="number" step="any" value="1" required></label>
+          <label>無風險利率（%）<input id="rate" type="number" step="any" value="2" required></label>
+          <label>波動率（%）<input id="vol" type="number" step="any" value="20" required></label>
+          <label>每年計算期數<input id="frequency" type="number" min="1" step="1" value="5" required></label>
+          <label>權利類型<select id="option"><option value="C">買權</option><option value="P" selected>賣權</option></select></label>
+          <label>履約方式<select id="exercise"><option value="E">歐式</option><option value="A" selected>美式</option></select></label>
+        </div>
+        <div class="buttons">
+          <button type="button" id="clear">清除樹</button>
+          <button type="submit">計算選擇權</button>
+        </div>
+      </form>
+      <div class="result">選擇權價值<output id="price" aria-label="選擇權價值">—</output></div>
+      <p id="status" role="status"></p>
+    </section>
+    <div>
+      <section><h2>股價二元樹</h2><div class="tree" id="stockTree"></div></section>
+      <section><h2>選擇權價值二元樹</h2><div class="tree" id="optionTree"></div></section>
+    </div>
+  </main>
+
+  <script>
+    const element = id => document.getElementById(id);
+    const number = id => element(id).valueAsNumber;
+    const form = element("parameters");
+    const message = element("status");
+
+    function format(value) {
+      if (value > 0 && (value < 0.00001 || value >= 1e9)) {
+        return value.toExponential(5);
+      }
+      return value.toFixed(5);
+    }
+
+    function renderTree(id, columns, showExpiry) {
+      const table = document.createElement("table");
+      const header = table.createTHead().insertRow();
+      const labels = ["下跌次數", ...columns.map((_, step) =>
+        `第 ${step} 期${showExpiry && step === columns.length - 1 ? "（到期）" : ""}`)];
+
+      for (const label of labels) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = label;
+        header.appendChild(cell);
+      }
+
+      const body = table.createTBody();
+      for (let declines = 0; declines < columns.length; declines++) {
+        const row = body.insertRow();
+        const title = document.createElement("th");
+        title.scope = "row";
+        title.textContent = declines;
+        row.appendChild(title);
+        for (const column of columns) {
+          const cell = row.insertCell();
+          if (declines < column.length) {
+            cell.textContent = format(column[declines]);
+          }
+        }
+      }
+      element(id).replaceChildren(table);
+    }
+
+    function ClearTree() {
+      element("stockTree").replaceChildren();
+      element("optionTree").replaceChildren();
+      message.textContent = "已清除兩棵樹。";
+    }
+
+    function CRRTree() {
+      if (!form.reportValidity()) return;
+      try {
+        const spot = number("spot");
+        const strike = number("strike");
+        const years = number("years");
+        const rate = number("rate") / 100;
+        const vol = number("vol") / 100;
+        const frequency = number("frequency");
+        if (!(spot > 0 && strike > 0 && years > 0 && vol > 0)) {
+          throw new Error("股價、執行價、到期年數和波動率都必須大於零。");
+        }
+
+        const steps = Math.max(1, Math.round(years * frequency));
+        if (steps > 200) {
+          throw new Error("總步數上限為 200，請調低每年計算期數或到期年數。");
+        }
+
+        const dt = years / steps;
+        const logUp = vol * Math.sqrt(dt);
+        // u = exp(logUp)，d = 1/u。此式等價於 (exp(rate*dt) - d)/(u - d)。
+        const probability = Math.expm1(rate * dt + logUp) / Math.expm1(2 * logUp);
+        const discount = Math.exp(-rate * dt);
+        if (!Number.isFinite(probability) || probability < 0 || probability > 1 ||
+            !Number.isFinite(discount)) {
+          throw new Error("無法得到有效的 CRR 機率。請調整利率、波動率或期數。");
+        }
+
+        const isCall = element("option").value === "C";
+        const isAmerican = element("exercise").value === "A";
+        const payoff = stock => Math.max(0, isCall ? stock - strike : strike - stock);
+        const stocks = Array.from({ length: steps + 1 }, (_, step) =>
+          Array.from({ length: step + 1 }, (_, declines) =>
+            spot * Math.exp((step - 2 * declines) * logUp)));
+
+        const options = new Array(steps + 1);
+        options[steps] = stocks[steps].map(payoff);
+        for (let step = steps - 1; step >= 0; step--) {
+          const next = options[step + 1];
+          options[step] = stocks[step].map((stock, declines) => {
+            const continuation = discount *
+              (probability * next[declines] + (1 - probability) * next[declines + 1]);
+            return isAmerican ? Math.max(payoff(stock), continuation) : continuation;
+          });
+        }
+
+        if (stocks.some(column => column.some(value => !Number.isFinite(value) || value <= 0)) ||
+            options.some(column => column.some(value => !Number.isFinite(value)))) {
+          throw new Error("計算結果超出數值範圍，請調整輸入。");
+        }
+
+        renderTree("stockTree", stocks, false);
+        renderTree("optionTree", options, true);
+        element("price").value = format(options[0][0]);
+        message.textContent = `總步數 ${steps}，每步 ${Number(dt.toPrecision(6))} 年。`;
+      } catch (error) {
+        ClearTree();
+        element("price").value = "—";
+        message.textContent = error.message;
+      }
+    }
+
+    element("clear").addEventListener("click", ClearTree);
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      CRRTree();
+    });
+    CRRTree();
+  </script>
+</body>
+</html>
